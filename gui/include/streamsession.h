@@ -265,6 +265,7 @@ class StreamSession : public QObject
 		QList<int> cruise_steps;    // percents for those clicks; one more click after the last = off
 		int cruise_step;            // -1 = off
 		void SetCruiseStep(int step);
+		bool step_beep;             // beep on gas step / tempomat changes (off by default)
 		bool drive_auto;          // △ (enter / exit vehicle) also flips vehicle mode
 		bool drive_beep;          // play a sound when vehicle mode changes
 		bool drive_exit_on_interact; // △ in a vehicle is "exit vehicle": turn vehicle mode off

@@ -592,6 +592,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		// Vehicle mode: each left click raises a gas level that stays on by itself (0 -> 25 -> 50 -> 75 -> 100 -> 0).
 		// Braking turns it off. Off = the left button keeps its vehicle binding (vehicle_mouse_left).
 		cruise_on_left = ml.value("settings/vehicle_left_cruise", true).toBool();
+		step_beep = ml.value("settings/vehicle_step_beep", false).toBool();
 		cruise_steps.clear();
 		for(const QString &p : ml.value("settings/vehicle_cruise_steps", QStringLiteral("25,50,75,100")).toString().split(',', Qt::SkipEmptyParts))
 		{
@@ -1113,7 +1114,8 @@ void StreamSession::SetCruiseStep(int step)
 	cruise_step = step;
 	int percent = step < 0 ? 0 : cruise_steps[step];
 	mouse_state.r2_state = (uint8_t)(percent * 255 / 100);
-	MouseLookBeep(percent > 0);
+	if(step_beep)
+		MouseLookBeep(percent > 0);
 	CHIAKI_LOGI(GetChiakiLog(), "Cruise %d%%", percent);
 	SendFeedbackState();
 }
@@ -1344,7 +1346,8 @@ void StreamSession::HandleKeyboardEvent(QKeyEvent *event)
 			throttle_step = (throttle_step + 1) % throttle_steps.size();
 			if(keyboard_state.r2_state)
 				keyboard_state.r2_state = ThrottleValue();
-			MouseLookBeep(throttle_steps[throttle_step] >= 100);
+			if(step_beep)
+				MouseLookBeep(throttle_steps[throttle_step] >= 100);
 			CHIAKI_LOGI(GetChiakiLog(), "Gas step %d%%", throttle_steps[throttle_step]);
 			SendFeedbackState();
 		}
