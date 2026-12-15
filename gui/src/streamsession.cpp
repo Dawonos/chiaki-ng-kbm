@@ -589,6 +589,19 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		}
 		if(throttle_steps.isEmpty())
 			throttle_steps = { 25, 50, 75, 100 };
+		// Vehicle mode: each left click raises a gas level that stays on by itself (0 -> 25 -> 50 -> 75 -> 100 -> 0).
+		// Braking turns it off. Off = the left button keeps its vehicle binding (vehicle_mouse_left).
+		cruise_on_left = ml.value("settings/vehicle_left_cruise", true).toBool();
+		cruise_steps.clear();
+		for(const QString &p : ml.value("settings/vehicle_cruise_steps", QStringLiteral("25,50,75,100")).toString().split(',', Qt::SkipEmptyParts))
+		{
+			bool ok = false;
+			int v = p.trimmed().toInt(&ok);
+			if(ok)
+				cruise_steps.append(std::clamp(v, 1, 100));
+		}
+		if(cruise_steps.isEmpty())
+			cruise_steps = { 25, 50, 75, 100 };
 		// Off by default: △ is used for much more than getting in and out of vehicles
 		drive_auto = ml.value("settings/vehicle_auto", false).toBool();
 		drive_beep = ml.value("settings/vehicle_beep", false).toBool();
@@ -601,6 +614,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	}
 	drive_mode = false;
 	throttle_step = throttle_steps.size() - 1;
+	cruise_step = -1;
 	{
 		QSettings ml(QStringLiteral("Chiaki"), QStringLiteral("Chiaki"));
 		veh_detect = ml.value("settings/vehicle_detect", true).toBool();
@@ -1032,6 +1046,7 @@ void StreamSession::ResetMouseLook()
 	bool was_busy = mouse_state.buttons || mouse_state.l2_state || mouse_state.r2_state
 		|| mouse_state.right_x || mouse_state.right_y;
 	chiaki_controller_state_set_idle(&mouse_state);
+	cruise_step = -1;
 	if(was_busy)
 		SendFeedbackState();
 }
@@ -1053,6 +1068,13 @@ void StreamSession::HandleRawMouse(int dx, int dy, uint16_t button_flags)
 	if(drive_mode && drive_exit_on_aim && (button_flags & MOUSELOOK_RIGHT_DOWN))
 		SetDriveMode(false);
 
+	if(drive_mode && cruise_on_left)
+	{
+		// Left click = next held gas level (tempomat); the button itself presses nothing
+		if(button_flags & MOUSELOOK_LEFT_DOWN)
+			SetCruiseStep(cruise_step + 1);
+		button_flags &= ~(MOUSELOOK_LEFT_DOWN | MOUSELOOK_LEFT_UP);
+	}
 	uint32_t left_bit = drive_mode ? drive_left_bit : 0;
 	int left_analog = drive_mode ? drive_left_analog : 2;
 	uint32_t right_bit = drive_mode ? drive_right_bit : 0;
@@ -1082,6 +1104,20 @@ void StreamSession::SetMouseButton(uint32_t bit, int analog, bool down)
 		mouse_state.buttons &= ~bit;
 }
 
+void StreamSession::SetCruiseStep(int step)
+{
+	if(step >= cruise_steps.size())
+		step = -1;
+	if(step == cruise_step)
+		return;
+	cruise_step = step;
+	int percent = step < 0 ? 0 : cruise_steps[step];
+	mouse_state.r2_state = (uint8_t)(percent * 255 / 100);
+	MouseLookBeep(percent > 0);
+	CHIAKI_LOGI(GetChiakiLog(), "Cruise %d%%", percent);
+	SendFeedbackState();
+}
+
 uint8_t StreamSession::ThrottleValue() const
 {
 	if(throttle_steps.isEmpty() || throttle_step < 0 || throttle_step >= throttle_steps.size())
@@ -1095,6 +1131,7 @@ void StreamSession::SetDriveMode(bool on)
 		return;
 	drive_mode = on;
 	throttle_step = throttle_steps.size() - 1; // every new drive starts at the last step (full gas)
+	cruise_step = -1;          // mouse_state.r2_state is cleared below
 	// Let go of everything the mode changes the meaning of, so nothing stays held
 	keyboard_state.l2_state = 0;
 	keyboard_state.r2_state = 0;
@@ -1353,7 +1390,11 @@ void StreamSession::HandleKeyboardEvent(QKeyEvent *event)
 		if(button == static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_Y_UP))
 			keyboard_state.r2_state = press_event ? ThrottleValue() : 0;
 		else if(button == static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_Y_DOWN))
+		{
 			keyboard_state.l2_state = press_event ? 0xff : 0;
+			if(press_event && cruise_step >= 0)
+				SetCruiseStep(-1); // braking ends the held gas
+		}
 	}
 
 	switch(button)
