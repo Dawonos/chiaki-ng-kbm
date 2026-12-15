@@ -578,7 +578,17 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		focus_key = KeyFromName(ml.value("keymap/focus_mode", QStringLiteral("CapsLock")).toString());
 		// Vehicle mode only: this key toggles gentle gas, then forward presses R2 only part-way
 		half_throttle_key = KeyFromName(ml.value("keymap/drive_half_throttle", QStringLiteral("B")).toString());
-		half_throttle_value = (uint8_t)(std::clamp(ml.value("settings/drive_half_throttle_percent", 50).toInt(), 1, 100) * 255 / 100);
+		// Steps for that key, in percent, e.g. "25,50,75,100". Each press moves to the next one.
+		throttle_steps.clear();
+		for(const QString &p : ml.value("settings/drive_throttle_steps", QStringLiteral("25,50,75,100")).toString().split(',', Qt::SkipEmptyParts))
+		{
+			bool ok = false;
+			int v = p.trimmed().toInt(&ok);
+			if(ok)
+				throttle_steps.append(std::clamp(v, 1, 100));
+		}
+		if(throttle_steps.isEmpty())
+			throttle_steps = { 25, 50, 75, 100 };
 		// Off by default: △ is used for much more than getting in and out of vehicles
 		drive_auto = ml.value("settings/vehicle_auto", false).toBool();
 		drive_beep = ml.value("settings/vehicle_beep", false).toBool();
@@ -590,7 +600,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		ButtonFromName(ml.value("settings/vehicle_mouse_right", QStringLiteral("none")).toString(), &drive_right_bit, &drive_right_analog);
 	}
 	drive_mode = false;
-	half_throttle_on = false;
+	throttle_step = throttle_steps.size() - 1;
 	{
 		QSettings ml(QStringLiteral("Chiaki"), QStringLiteral("Chiaki"));
 		veh_detect = ml.value("settings/vehicle_detect", true).toBool();
@@ -1072,12 +1082,19 @@ void StreamSession::SetMouseButton(uint32_t bit, int analog, bool down)
 		mouse_state.buttons &= ~bit;
 }
 
+uint8_t StreamSession::ThrottleValue() const
+{
+	if(throttle_steps.isEmpty() || throttle_step < 0 || throttle_step >= throttle_steps.size())
+		return 0xff;
+	return (uint8_t)(throttle_steps[throttle_step] * 255 / 100);
+}
+
 void StreamSession::SetDriveMode(bool on)
 {
 	if(on == drive_mode)
 		return;
 	drive_mode = on;
-	half_throttle_on = false; // every new drive starts with full gas
+	throttle_step = throttle_steps.size() - 1; // every new drive starts at the last step (full gas)
 	// Let go of everything the mode changes the meaning of, so nothing stays held
 	keyboard_state.l2_state = 0;
 	keyboard_state.r2_state = 0;
@@ -1283,15 +1300,15 @@ void StreamSession::HandleKeyboardEvent(QKeyEvent *event)
 	}
 	if(drive_mode && half_throttle_key && event->key() == half_throttle_key)
 	{
-		// Gentle gas on/off: in vehicle mode this key flips how far forward presses R2
+		// Gas steps: in vehicle mode each press moves forward to the next R2 level (25 -> 50 -> 75 -> 100 -> 25 ...)
 		// (on foot the key keeps its own binding)
 		if(event->type() == QEvent::Type::KeyPress && !event->isAutoRepeat())
 		{
-			half_throttle_on = !half_throttle_on;
+			throttle_step = (throttle_step + 1) % throttle_steps.size();
 			if(keyboard_state.r2_state)
-				keyboard_state.r2_state = half_throttle_on ? half_throttle_value : 0xff;
-			MouseLookBeep(half_throttle_on);
-			CHIAKI_LOGI(GetChiakiLog(), "Gentle gas %s", half_throttle_on ? "on" : "off");
+				keyboard_state.r2_state = ThrottleValue();
+			MouseLookBeep(throttle_steps[throttle_step] >= 100);
+			CHIAKI_LOGI(GetChiakiLog(), "Gas step %d%%", throttle_steps[throttle_step]);
 			SendFeedbackState();
 		}
 		return;
@@ -1334,7 +1351,7 @@ void StreamSession::HandleKeyboardEvent(QKeyEvent *event)
 	{
 		// In vehicle mode forward / back are also gas (R2) / brake-reverse (L2)
 		if(button == static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_Y_UP))
-			keyboard_state.r2_state = press_event ? (half_throttle_on ? half_throttle_value : 0xff) : 0;
+			keyboard_state.r2_state = press_event ? ThrottleValue() : 0;
 		else if(button == static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_Y_DOWN))
 			keyboard_state.l2_state = press_event ? 0xff : 0;
 	}

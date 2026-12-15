@@ -257,9 +257,10 @@ class StreamSession : public QObject
 		// Vehicle mode: while on, the keys for left stick up/down also press R2/L2 (gas/brake)
 		bool drive_mode;
 		int drive_toggle_key;
-		int half_throttle_key;      // vehicle mode: toggles gentle gas (W presses R2 only part-way)
-		uint8_t half_throttle_value;
-		bool half_throttle_on;
+		int half_throttle_key;      // vehicle mode: steps how far forward presses R2 (e.g. 25/50/75/100 %)
+		QList<int> throttle_steps;  // percents, the last one is where every drive starts
+		int throttle_step;          // index into throttle_steps
+		uint8_t ThrottleValue() const;
 		bool drive_auto;          // △ (enter / exit vehicle) also flips vehicle mode
 		bool drive_beep;          // play a sound when vehicle mode changes
 		bool drive_exit_on_interact; // △ in a vehicle is "exit vehicle": turn vehicle mode off
