@@ -576,6 +576,9 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		mouse_look_invert_y = ml.value("settings/mouselook_invert_y", false).toBool();
 		drive_toggle_key = KeyFromName(ml.value("keymap/drive_mode_toggle", QStringLiteral("V")).toString());
 		focus_key = KeyFromName(ml.value("keymap/focus_mode", QStringLiteral("CapsLock")).toString());
+		// Vehicle mode only: this key toggles gentle gas, then forward presses R2 only part-way
+		half_throttle_key = KeyFromName(ml.value("keymap/drive_half_throttle", QStringLiteral("Q")).toString());
+		half_throttle_value = (uint8_t)(std::clamp(ml.value("settings/drive_half_throttle_percent", 50).toInt(), 1, 100) * 255 / 100);
 		// Off by default: △ is used for much more than getting in and out of vehicles
 		drive_auto = ml.value("settings/vehicle_auto", false).toBool();
 		drive_beep = ml.value("settings/vehicle_beep", false).toBool();
@@ -587,6 +590,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		ButtonFromName(ml.value("settings/vehicle_mouse_right", QStringLiteral("none")).toString(), &drive_right_bit, &drive_right_analog);
 	}
 	drive_mode = false;
+	half_throttle_on = false;
 	{
 		QSettings ml(QStringLiteral("Chiaki"), QStringLiteral("Chiaki"));
 		veh_detect = ml.value("settings/vehicle_detect", true).toBool();
@@ -1073,6 +1077,7 @@ void StreamSession::SetDriveMode(bool on)
 	if(on == drive_mode)
 		return;
 	drive_mode = on;
+	half_throttle_on = false; // every new drive starts with full gas
 	// Let go of everything the mode changes the meaning of, so nothing stays held
 	keyboard_state.l2_state = 0;
 	keyboard_state.r2_state = 0;
@@ -1276,6 +1281,21 @@ void StreamSession::HandleKeyboardEvent(QKeyEvent *event)
 		}
 		return;
 	}
+	if(drive_mode && half_throttle_key && event->key() == half_throttle_key)
+	{
+		// Gentle gas on/off: in vehicle mode this key flips how far forward presses R2
+		// (on foot the key keeps its own binding)
+		if(event->type() == QEvent::Type::KeyPress && !event->isAutoRepeat())
+		{
+			half_throttle_on = !half_throttle_on;
+			if(keyboard_state.r2_state)
+				keyboard_state.r2_state = half_throttle_on ? half_throttle_value : 0xff;
+			MouseLookBeep(half_throttle_on);
+			CHIAKI_LOGI(GetChiakiLog(), "Gentle gas %s", half_throttle_on ? "on" : "off");
+			SendFeedbackState();
+		}
+		return;
+	}
 	if(focus_key && event->key() == focus_key)
 	{
 		// One key for L3 + R3 together (focus mode)
@@ -1314,7 +1334,7 @@ void StreamSession::HandleKeyboardEvent(QKeyEvent *event)
 	{
 		// In vehicle mode forward / back are also gas (R2) / brake-reverse (L2)
 		if(button == static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_Y_UP))
-			keyboard_state.r2_state = press_event ? 0xff : 0;
+			keyboard_state.r2_state = press_event ? (half_throttle_on ? half_throttle_value : 0xff) : 0;
 		else if(button == static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_Y_DOWN))
 			keyboard_state.l2_state = press_event ? 0xff : 0;
 	}
