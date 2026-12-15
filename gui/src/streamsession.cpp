@@ -577,7 +577,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		drive_toggle_key = KeyFromName(ml.value("keymap/drive_mode_toggle", QStringLiteral("V")).toString());
 		focus_key = KeyFromName(ml.value("keymap/focus_mode", QStringLiteral("CapsLock")).toString());
 		// Vehicle mode only: this key toggles gentle gas, then forward presses R2 only part-way
-		half_throttle_key = KeyFromName(ml.value("keymap/drive_half_throttle", QStringLiteral("Q")).toString());
+		half_throttle_key = KeyFromName(ml.value("keymap/drive_half_throttle", QStringLiteral("B")).toString());
 		half_throttle_value = (uint8_t)(std::clamp(ml.value("settings/drive_half_throttle_percent", 50).toInt(), 1, 100) * 255 / 100);
 		// Off by default: △ is used for much more than getting in and out of vehicles
 		drive_auto = ml.value("settings/vehicle_auto", false).toBool();
