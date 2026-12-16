@@ -616,6 +616,8 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	}
 	drive_mode = false;
 	flight_mode = false;
+	map_keys = false;
+	map_saved_cruise = -1;
 	throttle_step = throttle_steps.size() - 1;
 	cruise_step = -1;
 	{
@@ -1135,6 +1137,8 @@ void StreamSession::SetDriveMode(bool on)
 		return;
 	drive_mode = on;
 	flight_mode = false;
+	map_keys = false;
+	map_saved_cruise = -1;
 	throttle_step = throttle_steps.size() - 1; // every new drive starts at the last step (full gas)
 	cruise_step = -1;          // mouse_state.r2_state is cleared below
 	// Let go of everything the mode changes the meaning of, so nothing stays held
@@ -1347,6 +1351,7 @@ void StreamSession::HandleKeyboardEvent(QKeyEvent *event)
 		if(event->type() == QEvent::Type::KeyPress && !event->isAutoRepeat())
 		{
 			flight_mode = !flight_mode;
+			map_keys = false;
 			keyboard_state.l2_state = 0;
 			keyboard_state.r2_state = 0;
 			keyboard_state.left_y = 0;
@@ -1407,6 +1412,32 @@ void StreamSession::HandleKeyboardEvent(QKeyEvent *event)
 	// In a vehicle △ is only "exit vehicle", so it turns vehicle mode off (never on)
 	else if(drive_mode && drive_exit_on_interact && press_event && button == CHIAKI_CONTROLLER_BUTTON_PYRAMID)
 		SetDriveMode(false);
+
+	// The map (touchpad) scrolls with the left stick and zooms with R2 / L2: while it is open the
+	// car keys step aside and the tempomat lets go of R2. Closing it (touchpad, ○ or OPTIONS) restores both.
+	if(drive_mode && press_event)
+	{
+		bool open_map = button == CHIAKI_CONTROLLER_BUTTON_TOUCHPAD && !flight_mode;
+		bool close_map = map_keys && (button == CHIAKI_CONTROLLER_BUTTON_TOUCHPAD
+			|| button == CHIAKI_CONTROLLER_BUTTON_MOON || button == CHIAKI_CONTROLLER_BUTTON_OPTIONS);
+		if(open_map)
+		{
+			flight_mode = map_keys = true;
+			map_saved_cruise = cruise_step;
+			SetCruiseStep(-1);
+			keyboard_state.l2_state = 0;
+			keyboard_state.r2_state = 0;
+			CHIAKI_LOGI(GetChiakiLog(), "Vehicle mode off (map keys)");
+		}
+		else if(close_map)
+		{
+			flight_mode = map_keys = false;
+			keyboard_state.left_y = 0;
+			SetCruiseStep(map_saved_cruise);
+			map_saved_cruise = -1;
+			CHIAKI_LOGI(GetChiakiLog(), "Vehicle mode on (car keys)");
+		}
+	}
 
 	if(drive_mode && !flight_mode)
 	{
