@@ -267,6 +267,14 @@ class StreamSession : public QObject
 		bool walk_taps;
 		QElapsedTimer walk_tap_clock;
 		int16_t WalkValue() const;
+		// Vehicle mode: steering keys start at steer_percent of the stick and grow to full lock
+		// while held (steer_full_ms after the press; 0 = stay at steer_percent)
+		int steer_percent;
+		int steer_full_ms;
+		QElapsedTimer steer_clock;
+		QTimer *steer_timer;
+		int16_t SteerValue() const;
+		void SteerTick();
 		QList<int> throttle_steps;  // percents, the last one is where every drive starts
 		int throttle_step;          // index into throttle_steps
 		uint8_t ThrottleValue() const;

@@ -590,6 +590,8 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		}
 		// On foot: a quick extra tap on forward moves to the next walking speed (last one = full),
 		// a plain press keeps the speed chosen last. settings/walk_taps=false turns it off.
+		steer_percent = std::clamp(ml.value("settings/vehicle_steer_percent", 50).toInt(), 10, 100);
+		steer_full_ms = std::clamp(ml.value("settings/vehicle_steer_full_ms", 900).toInt(), 0, 5000);
 		walk_taps = ml.value("settings/walk_taps", true).toBool();
 		walk_steps.clear();
 		for(const QString &p : ml.value("settings/walk_steps", QStringLiteral("30,55,80,100")).toString().split(',', Qt::SkipEmptyParts))
@@ -649,6 +651,10 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		veh_timer->start();
 	mouse_look_acc_x = mouse_look_acc_y = 0;
 	mouse_look_smooth_x = mouse_look_smooth_y = 0.0;
+	steer_timer = new QTimer(this);
+	steer_timer->setInterval(16);
+	connect(steer_timer, &QTimer::timeout, this, &StreamSession::SteerTick);
+	steer_timer->start();
 	mouse_look_timer = new QTimer(this);
 	mouse_look_timer->setTimerType(Qt::PreciseTimer);
 	mouse_look_timer->setInterval(MOUSE_LOOK_UPDATE_INTERVAL_MS);
@@ -1138,6 +1144,32 @@ void StreamSession::SetCruiseStep(int step)
 	SendFeedbackState();
 }
 
+int16_t StreamSession::SteerValue() const
+{
+	if(!drive_mode || flight_mode || steer_percent >= 100)
+		return 0x7fff;
+	double f = steer_percent / 100.0;
+	if(steer_full_ms > 0 && steer_clock.isValid())
+	{
+		// hold steady for the first third, then grow evenly to full lock
+		double hold = steer_full_ms / 3.0;
+		double t = ((double)steer_clock.elapsed() - hold) / (steer_full_ms - hold);
+		f += (1.0 - f) * std::clamp(t, 0.0, 1.0);
+	}
+	return (int16_t)(0x7fff * f);
+}
+
+void StreamSession::SteerTick()
+{
+	if(!drive_mode || flight_mode || !keyboard_state.left_x || steer_percent >= 100 || steer_full_ms <= 0)
+		return;
+	int16_t v = keyboard_state.left_x > 0 ? SteerValue() : -SteerValue();
+	if(v == keyboard_state.left_x)
+		return;
+	keyboard_state.left_x = v;
+	SendFeedbackState();
+}
+
 int16_t StreamSession::WalkValue() const
 {
 	if(drive_mode || !walk_taps || walk_step < 0 || walk_step >= walk_steps.size())
@@ -1512,10 +1544,14 @@ void StreamSession::HandleKeyboardEvent(QKeyEvent *event)
 			keyboard_state.left_y = press_event ? WalkValue() : 0;
 			break;
 		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_X_UP):
-			keyboard_state.left_x = press_event ? WalkValue() : 0;
+			if(press_event && drive_mode && !flight_mode)
+				steer_clock.start();
+			keyboard_state.left_x = !press_event ? 0 : (drive_mode && !flight_mode) ? SteerValue() : WalkValue();
 			break;
 		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_X_DOWN):
-			keyboard_state.left_x = press_event ? -WalkValue() : 0;
+			if(press_event && drive_mode && !flight_mode)
+				steer_clock.start();
+			keyboard_state.left_x = !press_event ? 0 : (drive_mode && !flight_mode) ? -SteerValue() : -WalkValue();
 			break;
 		default:
 			if(press_event)
