@@ -578,6 +578,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		focus_key = KeyFromName(ml.value("keymap/focus_mode", QStringLiteral("CapsLock")).toString());
 		// Vehicle mode only: this key toggles gentle gas, then forward presses R2 only part-way
 		half_throttle_key = KeyFromName(ml.value("keymap/drive_half_throttle", QStringLiteral("B")).toString());
+		flight_key = KeyFromName(ml.value("keymap/flight_mode", QStringLiteral("G")).toString());
 		// Steps for that key, in percent, e.g. "25,50,75,100". Each press moves to the next one.
 		throttle_steps.clear();
 		for(const QString &p : ml.value("settings/drive_throttle_steps", QStringLiteral("25,50,75,100")).toString().split(',', Qt::SkipEmptyParts))
@@ -614,6 +615,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		ButtonFromName(ml.value("settings/vehicle_mouse_right", QStringLiteral("none")).toString(), &drive_right_bit, &drive_right_analog);
 	}
 	drive_mode = false;
+	flight_mode = false;
 	throttle_step = throttle_steps.size() - 1;
 	cruise_step = -1;
 	{
@@ -1132,6 +1134,7 @@ void StreamSession::SetDriveMode(bool on)
 	if(on == drive_mode)
 		return;
 	drive_mode = on;
+	flight_mode = false;
 	throttle_step = throttle_steps.size() - 1; // every new drive starts at the last step (full gas)
 	cruise_step = -1;          // mouse_state.r2_state is cleared below
 	// Let go of everything the mode changes the meaning of, so nothing stays held
@@ -1337,6 +1340,21 @@ void StreamSession::HandleKeyboardEvent(QKeyEvent *event)
 		}
 		return;
 	}
+	if(drive_mode && flight_key && event->key() == flight_key)
+	{
+		// Planes: forward / back steer the nose (left stick) instead of gas / brake. The left-click
+		// tempomat keeps holding the throttle. The log line lets helper scripts drop their car remaps.
+		if(event->type() == QEvent::Type::KeyPress && !event->isAutoRepeat())
+		{
+			flight_mode = !flight_mode;
+			keyboard_state.l2_state = 0;
+			keyboard_state.r2_state = 0;
+			keyboard_state.left_y = 0;
+			CHIAKI_LOGI(GetChiakiLog(), flight_mode ? "Vehicle mode off (flight keys)" : "Vehicle mode on (car keys)");
+			SendFeedbackState();
+		}
+		return;
+	}
 	if(drive_mode && half_throttle_key && event->key() == half_throttle_key)
 	{
 		// Gas steps: in vehicle mode each press moves forward to the next R2 level (25 -> 50 -> 75 -> 100 -> 25 ...)
@@ -1390,7 +1408,7 @@ void StreamSession::HandleKeyboardEvent(QKeyEvent *event)
 	else if(drive_mode && drive_exit_on_interact && press_event && button == CHIAKI_CONTROLLER_BUTTON_PYRAMID)
 		SetDriveMode(false);
 
-	if(drive_mode)
+	if(drive_mode && !flight_mode)
 	{
 		// In vehicle mode forward / back are also gas (R2) / brake-reverse (L2)
 		if(button == static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_Y_UP))

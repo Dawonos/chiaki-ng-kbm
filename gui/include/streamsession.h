@@ -257,6 +257,8 @@ class StreamSession : public QObject
 		// Vehicle mode: while on, the keys for left stick up/down also press R2/L2 (gas/brake)
 		bool drive_mode;
 		int drive_toggle_key;
+		int flight_key;             // vehicle mode: forward / back become the stick again (planes), tempomat stays
+		bool flight_mode;
 		int half_throttle_key;      // vehicle mode: steps how far forward presses R2 (e.g. 25/50/75/100 %)
 		QList<int> throttle_steps;  // percents, the last one is where every drive starts
 		int throttle_step;          // index into throttle_steps
