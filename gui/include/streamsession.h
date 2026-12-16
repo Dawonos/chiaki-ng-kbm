@@ -262,6 +262,11 @@ class StreamSession : public QObject
 		bool map_keys;              // flight keys were switched on by opening the map; closing it restores the car keys
 		int map_saved_cruise;
 		int half_throttle_key;      // vehicle mode: steps how far forward presses R2 (e.g. 25/50/75/100 %)
+		QList<int> walk_steps;      // on foot: percents of left stick deflection, picked by quick taps on forward
+		int walk_step;
+		bool walk_taps;
+		QElapsedTimer walk_tap_clock;
+		int16_t WalkValue() const;
 		QList<int> throttle_steps;  // percents, the last one is where every drive starts
 		int throttle_step;          // index into throttle_steps
 		uint8_t ThrottleValue() const;

@@ -588,6 +588,20 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 			if(ok)
 				throttle_steps.append(std::clamp(v, 1, 100));
 		}
+		// On foot: a quick extra tap on forward moves to the next walking speed (last one = full),
+		// a plain press keeps the speed chosen last. settings/walk_taps=false turns it off.
+		walk_taps = ml.value("settings/walk_taps", true).toBool();
+		walk_steps.clear();
+		for(const QString &p : ml.value("settings/walk_steps", QStringLiteral("30,55,80,100")).toString().split(',', Qt::SkipEmptyParts))
+		{
+			bool ok = false;
+			int v = p.trimmed().toInt(&ok);
+			if(ok)
+				walk_steps.append(std::clamp(v, 1, 100));
+		}
+		if(walk_steps.isEmpty())
+			walk_steps = { 30, 55, 80, 100 };
+		walk_step = walk_steps.size() - 1;
 		if(throttle_steps.isEmpty())
 			throttle_steps = { 25, 50, 75, 100 };
 		// Vehicle mode: each left click raises a gas level that stays on by itself (0 -> 25 -> 50 -> 75 -> 100 -> 0).
@@ -1124,6 +1138,13 @@ void StreamSession::SetCruiseStep(int step)
 	SendFeedbackState();
 }
 
+int16_t StreamSession::WalkValue() const
+{
+	if(drive_mode || !walk_taps || walk_step < 0 || walk_step >= walk_steps.size())
+		return 0x7fff;
+	return (int16_t)(0x7fff * walk_steps[walk_step] / 100);
+}
+
 uint8_t StreamSession::ThrottleValue() const
 {
 	if(throttle_steps.isEmpty() || throttle_step < 0 || throttle_step >= throttle_steps.size())
@@ -1473,16 +1494,28 @@ void StreamSession::HandleKeyboardEvent(QKeyEvent *event)
 			keyboard_state.right_x = press_event ? -0x7fff : 0;
 			break;
 		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_Y_UP):
-			keyboard_state.left_y = press_event ? -0x7fff : 0;
+			if(press_event && !drive_mode && walk_taps)
+			{
+				if(walk_tap_clock.isValid() && walk_tap_clock.elapsed() < 300)
+				{
+					walk_step = (walk_step + 1) % walk_steps.size();
+					CHIAKI_LOGI(GetChiakiLog(), "Walk step %d%%", walk_steps[walk_step]);
+					// keys already held follow the new speed
+					if(keyboard_state.left_x)
+						keyboard_state.left_x = keyboard_state.left_x > 0 ? WalkValue() : -WalkValue();
+				}
+				walk_tap_clock.start();
+			}
+			keyboard_state.left_y = press_event ? -WalkValue() : 0;
 			break;
 		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_Y_DOWN):
-			keyboard_state.left_y = press_event ? 0x7fff : 0;
+			keyboard_state.left_y = press_event ? WalkValue() : 0;
 			break;
 		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_X_UP):
-			keyboard_state.left_x = press_event ? 0x7fff : 0;
+			keyboard_state.left_x = press_event ? WalkValue() : 0;
 			break;
 		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_X_DOWN):
-			keyboard_state.left_x = press_event ? -0x7fff : 0;
+			keyboard_state.left_x = press_event ? -WalkValue() : 0;
 			break;
 		default:
 			if(press_event)
