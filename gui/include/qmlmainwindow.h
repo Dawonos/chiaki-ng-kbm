@@ -295,6 +295,8 @@ private:
     quint64 placebo_queue_resets = 0;
     // Direct rendering retains the displayed mapping and replaces only pending input.
     bool bypass_frame_queue = true;
+    bool border_blur = true;
+    float border_blur_radius = 32.0f;
     QMutex direct_frame_mutex;
     AVFrame *direct_pending_frame = nullptr;
     struct pl_frame direct_frame = {};

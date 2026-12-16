@@ -520,6 +520,9 @@ class Settings : public QObject
 		PlaceboFrameMixer GetPlaceboFrameMixer() const;
 		bool GetDirectFrameMapping() const { return settings.value("settings/direct_frame_mapping", true).toBool(); }
 		void SetDirectFrameMapping(bool enabled) { settings.setValue("settings/direct_frame_mapping", enabled); }
+		// Fill the empty space beside the picture (e.g. 16:9 on an ultrawide) with a blurred copy of it
+		bool GetBorderBlur() const { return settings.value("settings/border_blur", true).toBool(); }
+		float GetBorderBlurRadius() const { return settings.value("settings/border_blur_radius", 32.0).toFloat(); }
 		void SetPlaceboFrameMixer(PlaceboFrameMixer frame_mixer);
 
 		bool GetPlaceboDeinterlaceEnabled() const;

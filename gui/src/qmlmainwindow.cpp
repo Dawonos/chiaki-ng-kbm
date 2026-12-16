@@ -4836,6 +4836,8 @@ void QmlMainWindow::doneOpenGLContextCurrent()
 void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
 {
     bypass_frame_queue = settings->GetDirectFrameMapping();
+    border_blur = settings->GetBorderBlur();
+    border_blur_radius = qBound(1.0f, settings->GetBorderBlurRadius(), 256.0f);
     render_backend = settings->GetRenderBackend();
     setSurfaceType(render_backend == RenderBackend::Vulkan ? QWindow::VulkanSurface : QWindow::OpenGLSurface);
     qparams = {};
@@ -7527,6 +7529,12 @@ void QmlMainWindow::render()
     // appear to support alpha transaprency
     if (sw_frame.color_repr.alpha == PL_ALPHA_NONE)
         params.background_transparency = 0.0;
+
+    // Blurred copy of the picture instead of black bars when it does not cover the window
+    if (border_blur && hint_frame && video_mode == VideoMode::Normal) {
+        params.border = PL_CLEAR_BLUR;
+        params.blur_radius = border_blur_radius;
+    }
 
     const struct pl_hook *fsrcnnx_hook = nullptr;
     if (hint_frame) {
