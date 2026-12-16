@@ -1185,8 +1185,8 @@ void StreamSession::VehicleTriggerEffects(uint8_t type_left, const uint8_t *left
 		return;
 	veh_signal = signal;
 	veh_signal_clock.start();
-	if(!signal)
-		veh_suppress = false;
+	// A manual "off" (e.g. for flying a plane with the stick keys) stays until the next △
+	// or toggle: trigger effects come and go in flight and must not switch the keys back
 }
 
 void StreamSession::VehicleDetectTick()
@@ -1332,7 +1332,7 @@ void StreamSession::HandleKeyboardEvent(QKeyEvent *event)
 			// A manual choice wins over detection: turning it off while the vehicle signal is
 			// still on must not be undone a moment later
 			veh_exit_pending = false;
-			veh_suppress = drive_mode && veh_signal;
+			veh_suppress = drive_mode;
 			SetDriveMode(!drive_mode);
 		}
 		return;
@@ -1376,7 +1376,10 @@ void StreamSession::HandleKeyboardEvent(QKeyEvent *event)
 	bool press_event = event->type() == QEvent::Type::KeyPress;
 
 	if(press_event && button == CHIAKI_CONTROLLER_BUTTON_PYRAMID)
+	{
 		veh_interact_clock.start();
+		veh_suppress = false; // getting in / out: detection may decide again
+	}
 	// △ gets in and out of vehicles, so it also flips vehicle mode (off by default: △ does a lot on foot)
 	if(drive_auto && press_event && button == CHIAKI_CONTROLLER_BUTTON_PYRAMID)
 		SetDriveMode(!drive_mode);
