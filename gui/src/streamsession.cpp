@@ -592,6 +592,10 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		// a plain press keeps the speed chosen last. settings/walk_taps=false turns it off.
 		steer_percent = std::clamp(ml.value("settings/vehicle_steer_percent", 50).toInt(), 10, 100);
 		steer_full_ms = std::clamp(ml.value("settings/vehicle_steer_full_ms", 900).toInt(), 0, 5000);
+		mouse_steer_key = KeyFromName(ml.value("keymap/mouse_steer_toggle", QStringLiteral("Q")).toString());
+		mouse_steer_beep = ml.value("settings/mouse_steer_beep", true).toBool();
+		mouse_steer_counts = std::clamp(ml.value("settings/mouse_steer_counts", 800).toDouble(), 50.0, 20000.0);
+		mouse_steer_return_ms = std::clamp(ml.value("settings/mouse_steer_return_ms", 350).toDouble(), 0.0, 10000.0);
 		walk_taps = ml.value("settings/walk_taps", true).toBool();
 		walk_steps.clear();
 		for(const QString &p : ml.value("settings/walk_steps", QStringLiteral("30,55,80,100")).toString().split(',', Qt::SkipEmptyParts))
@@ -631,6 +635,8 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		ButtonFromName(ml.value("settings/vehicle_mouse_right", QStringLiteral("none")).toString(), &drive_right_bit, &drive_right_analog);
 	}
 	drive_mode = false;
+	mouse_steer_on = false;
+	mouse_steer_pos = 0.0;
 	flight_mode = false;
 	map_keys = false;
 	map_saved_cruise = -1;
@@ -1190,6 +1196,8 @@ void StreamSession::SetDriveMode(bool on)
 		return;
 	drive_mode = on;
 	flight_mode = false;
+	mouse_steer_pos = 0.0;
+	mouse_state.left_x = 0;
 	map_keys = false;
 	map_saved_cruise = -1;
 	throttle_step = throttle_steps.size() - 1; // every new drive starts at the last step (full gas)
@@ -1278,10 +1286,53 @@ void StreamSession::VehicleDetectTick()
 		veh_exit_pending = false; // still seated: △ didn't get us out
 }
 
+bool StreamSession::MouseSteerActive() const
+{
+	return mouse_steer_on && drive_mode && !flight_mode && !map_keys;
+}
+
 void StreamSession::MouseLookTick()
 {
 	double dt = (double)mouse_look_clock.restart();
 	dt = std::clamp(dt, 1.0, 50.0);
+
+	if(MouseSteerActive())
+	{
+		// Sideways movement moves the wheel; resting lets it drift back to the centre. The camera
+		// (right stick) stays still meanwhile, as with mouse steering in GTA V.
+		int dx = mouse_look_acc_x;
+		mouse_look_acc_x = mouse_look_acc_y = 0;
+		mouse_look_smooth_x = mouse_look_smooth_y = 0.0;
+		if(dx)
+			mouse_steer_pos += dx * mouse_look_sensitivity / mouse_steer_counts;
+		else if(mouse_steer_return_ms > 0.0)
+			mouse_steer_pos *= std::exp(-dt / mouse_steer_return_ms);
+		mouse_steer_pos = std::clamp(mouse_steer_pos, -1.0, 1.0);
+		double a = std::abs(mouse_steer_pos);
+		int16_t lx = 0;
+		if(a >= 0.01)
+		{
+			// Start just past the game's stick deadzone so small movements already steer
+			double out = std::min(1.0, mouse_look_deadzone + (1.0 - mouse_look_deadzone) * a);
+			lx = (int16_t)std::clamp((mouse_steer_pos < 0 ? -out : out) * 32767.0, -32767.0, 32767.0);
+		}
+		else
+			mouse_steer_pos = 0.0;
+		if(lx != mouse_state.left_x || mouse_state.right_x || mouse_state.right_y)
+		{
+			mouse_state.left_x = lx;
+			mouse_state.right_x = mouse_state.right_y = 0;
+			SendFeedbackState();
+		}
+		return;
+	}
+	if(mouse_state.left_x)
+	{
+		// Mouse steering just ended (toggled off, plane, map or on foot): let go of the wheel
+		mouse_state.left_x = 0;
+		mouse_steer_pos = 0.0;
+		SendFeedbackState();
+	}
 
 	// Mouse speed in counts per millisecond, lightly smoothed so single packets don't jitter
 	double vx = mouse_look_acc_x / dt;
@@ -1396,6 +1447,23 @@ void StreamSession::HandleKeyboardEvent(QKeyEvent *event)
 			SetDriveMode(!drive_mode);
 		}
 		return;
+	}
+	if(drive_mode && !flight_mode && mouse_steer_key && event->key() == mouse_steer_key)
+	{
+		// Vehicle mode: the key switches mouse steering (on foot it keeps its own binding).
+		// Only the press is taken, so a key held down from on foot still gets released.
+		if(event->type() == QEvent::Type::KeyPress)
+		{
+			if(!event->isAutoRepeat())
+			{
+				mouse_steer_on = !mouse_steer_on;
+				mouse_steer_pos = 0.0;
+				if(mouse_steer_beep)
+					MouseLookBeep(mouse_steer_on);
+				CHIAKI_LOGI(GetChiakiLog(), "Mouse steering %s", mouse_steer_on ? "on" : "off");
+			}
+			return;
+		}
 	}
 	if(drive_mode && flight_key && event->key() == flight_key)
 	{

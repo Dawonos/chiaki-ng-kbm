@@ -275,6 +275,16 @@ class StreamSession : public QObject
 		QTimer *steer_timer;
 		int16_t SteerValue() const;
 		void SteerTick();
+		// Vehicle mode: a key (Q) switches mouse steering on and off. While on, sideways mouse
+		// movement turns the wheel (left stick) instead of the camera, and the wheel drifts back
+		// to the centre when the mouse rests.
+		int mouse_steer_key;
+		bool mouse_steer_on;
+		bool mouse_steer_beep;
+		double mouse_steer_pos;     // -1 .. 1
+		double mouse_steer_counts;  // raw mouse counts from centre to full lock
+		double mouse_steer_return_ms; // time constant of the drift back to centre (0 = stays put)
+		bool MouseSteerActive() const;
 		QList<int> throttle_steps;  // percents, the last one is where every drive starts
 		int throttle_step;          // index into throttle_steps
 		uint8_t ThrottleValue() const;
