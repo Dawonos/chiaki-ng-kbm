@@ -33,7 +33,7 @@ if [ ! -f /mingw64/lib/pkgconfig/sdl2.pc ]; then
 	cp /mingw64/lib/pkgconfig/sdl2-compat.pc /mingw64/lib/pkgconfig/sdl2.pc
 fi
 
-cmake -S . -B build -G "Ninja" -DCMAKE_BUILD_TYPE=Release -DCHIAKI_ENABLE_CLI=OFF
+cmake -S . -B build -G "Ninja" -DCMAKE_BUILD_TYPE=Release -DCHIAKI_ENABLE_CLI=OFF -DCHIAKI_ENABLE_STEAMDECK_NATIVE=OFF
 cmake --build build --config Release --target chiaki
 
 # Deleting files of a running chiaki.exe would pull them out from under it
