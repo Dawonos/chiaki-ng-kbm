@@ -592,6 +592,8 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		// a plain press keeps the speed chosen last. settings/walk_taps=false turns it off.
 		steer_percent = std::clamp(ml.value("settings/vehicle_steer_percent", 50).toInt(), 10, 100);
 		steer_full_ms = std::clamp(ml.value("settings/vehicle_steer_full_ms", 900).toInt(), 0, 5000);
+		brake_percent = std::clamp(ml.value("settings/vehicle_brake_percent", 50).toInt(), 10, 100);
+		brake_full_ms = std::clamp(ml.value("settings/vehicle_brake_full_ms", 500).toInt(), 0, 5000);
 		mouse_steer_key = KeyFromName(ml.value("keymap/mouse_steer_toggle", QStringLiteral("Q")).toString());
 		mouse_steer_beep = ml.value("settings/mouse_steer_beep", true).toBool();
 		mouse_steer_counts = std::clamp(ml.value("settings/mouse_steer_counts", 800).toDouble(), 50.0, 20000.0);
@@ -636,6 +638,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	}
 	drive_mode = false;
 	mouse_steer_on = false;
+	brake_key_held = false;
 	mouse_steer_pos = 0.0;
 	flight_mode = false;
 	map_keys = false;
@@ -1165,8 +1168,26 @@ int16_t StreamSession::SteerValue() const
 	return (int16_t)(0x7fff * f);
 }
 
+uint8_t StreamSession::BrakeValue() const
+{
+	if(brake_percent >= 100)
+		return 0xff;
+	if(brake_full_ms > 0 && brake_clock.isValid() && brake_clock.elapsed() >= brake_full_ms)
+		return 0xff;
+	return (uint8_t)(0xff * brake_percent / 100);
+}
+
 void StreamSession::SteerTick()
 {
+	if(brake_key_held && drive_mode && !flight_mode && brake_full_ms > 0)
+	{
+		uint8_t b = BrakeValue();
+		if(b != keyboard_state.l2_state)
+		{
+			keyboard_state.l2_state = b;
+			SendFeedbackState();
+		}
+	}
 	if(!drive_mode || flight_mode || !keyboard_state.left_x || steer_percent >= 100 || steer_full_ms <= 0)
 		return;
 	int16_t v = keyboard_state.left_x > 0 ? SteerValue() : -SteerValue();
@@ -1204,6 +1225,7 @@ void StreamSession::SetDriveMode(bool on)
 	cruise_step = -1;          // mouse_state.r2_state is cleared below
 	// Let go of everything the mode changes the meaning of, so nothing stays held
 	keyboard_state.l2_state = 0;
+	brake_key_held = false;
 	keyboard_state.r2_state = 0;
 	mouse_state.buttons = 0;
 	mouse_state.l2_state = 0;
@@ -1474,6 +1496,7 @@ void StreamSession::HandleKeyboardEvent(QKeyEvent *event)
 			flight_mode = !flight_mode;
 			map_keys = false;
 			keyboard_state.l2_state = 0;
+			brake_key_held = false;
 			keyboard_state.r2_state = 0;
 			keyboard_state.left_y = 0;
 			CHIAKI_LOGI(GetChiakiLog(), flight_mode ? "Vehicle mode off (flight keys)" : "Vehicle mode on (car keys)");
@@ -1547,6 +1570,7 @@ void StreamSession::HandleKeyboardEvent(QKeyEvent *event)
 			map_saved_cruise = cruise_step;
 			SetCruiseStep(-1);
 			keyboard_state.l2_state = 0;
+			brake_key_held = false;
 			keyboard_state.r2_state = 0;
 			CHIAKI_LOGI(GetChiakiLog(), "Vehicle mode off (map keys)");
 		}
@@ -1567,7 +1591,18 @@ void StreamSession::HandleKeyboardEvent(QKeyEvent *event)
 			keyboard_state.r2_state = press_event ? ThrottleValue() : 0;
 		else if(button == static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_Y_DOWN))
 		{
-			keyboard_state.l2_state = press_event ? 0xff : 0;
+			if(press_event)
+			{
+				if(!brake_key_held)
+					brake_clock.start();
+				brake_key_held = true;
+				keyboard_state.l2_state = BrakeValue();
+			}
+			else
+			{
+				brake_key_held = false;
+				keyboard_state.l2_state = 0;
+			}
 			if(press_event && cruise_step >= 0)
 				SetCruiseStep(-1); // braking ends the held gas
 		}

@@ -285,6 +285,13 @@ class StreamSession : public QObject
 		double mouse_steer_counts;  // raw mouse counts from centre to full lock
 		double mouse_steer_return_ms; // time constant of the drift back to centre (0 = stays put)
 		bool MouseSteerActive() const;
+		// Vehicle mode: the brake key (back) presses L2 at brake_percent first and fully once held
+		// for brake_full_ms (0 = always brake_percent)
+		int brake_percent;
+		int brake_full_ms;
+		bool brake_key_held;
+		QElapsedTimer brake_clock;
+		uint8_t BrakeValue() const;
 		QList<int> throttle_steps;  // percents, the last one is where every drive starts
 		int throttle_step;          // index into throttle_steps
 		uint8_t ThrottleValue() const;
