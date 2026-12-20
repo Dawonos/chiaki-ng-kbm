@@ -53,6 +53,11 @@ static void ButtonFromName(const QString &name, uint32_t *bit, int *analog)
 		{ QStringLiteral("r1"), CHIAKI_CONTROLLER_BUTTON_R1 },
 		{ QStringLiteral("l3"), CHIAKI_CONTROLLER_BUTTON_L3 },
 		{ QStringLiteral("r3"), CHIAKI_CONTROLLER_BUTTON_R3 },
+		// D-pad, e.g. holding D-pad up talks to people from a car in GTA VI
+		{ QStringLiteral("dpad_up"), CHIAKI_CONTROLLER_BUTTON_DPAD_UP },
+		{ QStringLiteral("dpad_down"), CHIAKI_CONTROLLER_BUTTON_DPAD_DOWN },
+		{ QStringLiteral("dpad_left"), CHIAKI_CONTROLLER_BUTTON_DPAD_LEFT },
+		{ QStringLiteral("dpad_right"), CHIAKI_CONTROLLER_BUTTON_DPAD_RIGHT },
 	};
 	QString n = name.trimmed().toLower();
 	*bit = 0;
