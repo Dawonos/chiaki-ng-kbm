@@ -174,8 +174,8 @@ namespace ChiakiMouseLauncher
 	{
 		const string RegRoot = @"Software\Chiaki\Chiaki";
 		const string LauncherVersion = "6";
-		static readonly string[] PsButtonNames = { "none", "l1", "r1", "l2", "r2", "l3", "r3", "cross", "moon", "pyramid", "box" };
-		static readonly string[] PsButtonLabels = { "—", "L1", "R1", "L2", "R2", "L3", "R3", "✕", "○", "△", "▢" };
+		static readonly string[] PsButtonNames = { "none", "l1", "r1", "l2", "r2", "l3", "r3", "cross", "moon", "pyramid", "box", "dpad_up", "dpad_down", "dpad_left", "dpad_right" };
+		static readonly string[] PsButtonLabels = { "—", "L1", "R1", "L2", "R2", "L3", "R3", "✕", "○", "△", "▢", "D-pad ↑", "D-pad ↓", "D-pad ←", "D-pad →" };
 		CheckBox vehAuto, vehBeep, vehExitE, vehExitAim, vehDetect;
 		ComboBox vehLeft, vehRight;
 		readonly List<Binding> bindings = new List<Binding>();
