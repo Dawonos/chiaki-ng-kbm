@@ -882,11 +882,28 @@ namespace ChiakiMouseLauncher
 		// --defaults: open with the default layout instead of the saved keys (nothing is saved until you press Save / START)
 		public static bool ShowDefaults;
 
+		// An AutoHotkey helper script "GTA ovladanie.ahk" next to the launcher starts together with it,
+		// so one pinned launcher starts everything (the script itself replaces an already running copy).
+		static void StartHelperScripts()
+		{
+			try
+			{
+				string script = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "GTA ovladanie.ahk");
+				if (!File.Exists(script)) return;
+				ProcessStartInfo psi = new ProcessStartInfo(script);
+				psi.UseShellExecute = true;
+				psi.WorkingDirectory = AppDomain.CurrentDomain.BaseDirectory;
+				Process.Start(psi);
+			}
+			catch (Exception) { }
+		}
+
 		[STAThread]
 		static void Main(string[] args)
 		{
 			Application.EnableVisualStyles();
 			Application.SetCompatibleTextRenderingDefault(false);
+			StartHelperScripts();
 			string lang = MainForm.LoadLanguage();
 			// --lang xx: open in that language this time (en, tr, es, pt, fr, de, ru, zh)
 			for (int i = 0; i < args.Length; i++)
